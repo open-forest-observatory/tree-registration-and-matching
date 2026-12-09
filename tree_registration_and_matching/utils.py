@@ -106,6 +106,87 @@ def translate_by_shift(
     return geodata.to_crs(original_CRS)
 
 
+def compute_relative_translation(
+    reference_trees_path: Path | str,
+    shifted_trees_path: Path | str,
+    id_column: str,
+    tolerance: float = 0.05,
+) -> pd.DataFrame:
+    """Recover the rigid (x, y) translation that maps the reference trees onto the shifted trees.
+
+    Trees are paired by matching values in `id_column`. The shifted trees may be a subset of the
+    reference trees.
+
+    Args:
+        reference_trees_path (Path | str): Path to the original (unshifted) trees
+        shifted_trees_path (Path | str): Path to the trees after a translation was applied
+        id_column (str): Column present in both files that uniquely identifies trees
+        tolerance (float, optional):
+            Every tree's displacement must be within this distance (meters) of the estimated
+            shift. Defaults to 0.05.
+
+    Raises:
+        ValueError: If inputs are empty, IDs are missing or not unique, or the displacements are
+            not consistent with a single translation (any tree's residual is not less than
+            `tolerance`).
+
+    Returns:
+        pd.DataFrame: One row with estimated_shift_x, estimated_shift_y, shift_CRS, n_shift_trees,
+            and max_residual columns, matching the format consumed by `translate_by_shift`.
+    """
+    # Read files and convert to a shared projected CRS so the shift is in meters
+    reference_trees = ensure_projected_CRS(gpd.read_file(reference_trees_path))
+    shifted_trees = gpd.read_file(shifted_trees_path).to_crs(reference_trees.crs)
+
+    if len(reference_trees) == 0 or len(shifted_trees) == 0:
+        raise ValueError("Both the reference and shifted trees must be non-empty")
+
+    for name, df in (("reference", reference_trees), ("shifted", shifted_trees)):
+        if id_column not in df.columns:
+            raise ValueError(f"'{id_column}' is not a column of the {name} trees")
+        if not df[id_column].is_unique:
+            raise ValueError(f"'{id_column}' is not unique in the {name} trees")
+
+    # Pair trees by ID. The shifted trees may be a subset of the reference ones. Centroids are used
+    # so polygons (e.g. crowns) are also supported.
+    shifted_points = shifted_trees.set_index(id_column).centroid
+    reference_points = reference_trees.set_index(id_column).centroid.reindex(
+        shifted_points.index
+    )
+    if reference_points.isna().any():
+        raise ValueError(
+            f"{reference_points.isna().sum()} shifted trees have no matching '{id_column}' in "
+            "the reference trees"
+        )
+
+    # Average the per-tree displacements and require every tree to be within the tolerance
+    displacements = (
+        shifted_points.get_coordinates().to_numpy()
+        - reference_points.get_coordinates().to_numpy()
+    )
+    shift = displacements.mean(axis=0)
+    residuals = np.linalg.norm(displacements - shift, axis=1)
+    if residuals.max() >= tolerance:
+        raise ValueError(
+            f"{np.sum(residuals >= tolerance)} of {len(residuals)} shifted trees have a residual "
+            f"of at least {tolerance}m from the estimated shift ({shift[0]:.3f}, {shift[1]:.3f}). "
+            f"The max residual is {residuals.max():.3f}m."
+        )
+
+    # Return in the same format that is produced by other methods
+    return pd.DataFrame(
+        [
+            {
+                "estimated_shift_x": shift[0],
+                "estimated_shift_y": shift[1],
+                "shift_CRS": reference_trees.crs,
+                "n_shift_trees": len(residuals),
+                "max_residual": residuals.max(),
+            }
+        ]
+    )
+
+
 def ensure_height_is_present(
     ground_reference_trees: gpd.GeoDataFrame, height_col: str = "height"
 ) -> gpd.GeoDataFrame:
