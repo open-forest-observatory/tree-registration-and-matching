@@ -142,8 +142,12 @@ def compute_relative_translation(
     """
     # Read files and convert to a shared projected CRS so the shift is in meters
     read_kwargs = {"fid_as_index": True} if id_column is None else {}
-    reference_trees = ensure_projected_CRS(gpd.read_file(reference_trees_path, **read_kwargs))
-    shifted_trees = gpd.read_file(shifted_trees_path, **read_kwargs).to_crs(reference_trees.crs)
+    reference_trees = ensure_projected_CRS(
+        gpd.read_file(reference_trees_path, **read_kwargs)
+    )
+    shifted_trees = gpd.read_file(shifted_trees_path, **read_kwargs).to_crs(
+        reference_trees.crs
+    )
 
     if id_column is None:
         # Expose the feature ID (read in as the index) as a column so it's handled like any other ID
