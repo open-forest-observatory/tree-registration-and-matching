@@ -109,18 +109,24 @@ def translate_by_shift(
 def compute_relative_translation(
     reference_trees_path: Path | str,
     shifted_trees_path: Path | str,
-    id_column: str,
+    id_column: str | None = None,
     tolerance: float = 0.05,
 ) -> pd.DataFrame:
     """Recover the rigid (x, y) translation that maps the reference trees onto the shifted trees.
 
-    Trees are paired by matching values in `id_column`. The shifted trees may be a subset of the
-    reference trees.
+    Trees are paired by matching values in `id_column`, or by the file's feature ID (e.g. the
+    GeoPackage fid) if `id_column` is None. The shifted trees may be a subset of the reference
+    trees.
+
+    Pairing by feature ID assumes the shifted file was produced by editing (or re-saving in the
+    same row order) the reference file, so that a feature ID refers to the same tree in both.
 
     Args:
         reference_trees_path (Path | str): Path to the original (unshifted) trees
         shifted_trees_path (Path | str): Path to the trees after a translation was applied
-        id_column (str): Column present in both files that uniquely identifies trees
+        id_column (str | None, optional):
+            Column present in both files that uniquely identifies trees. If None, trees are paired
+            by feature ID. Defaults to None.
         tolerance (float, optional):
             Every tree's displacement must be within this distance (meters) of the estimated
             shift. Defaults to 0.05.
@@ -135,8 +141,15 @@ def compute_relative_translation(
             and max_residual columns, matching the format consumed by `translate_by_shift`.
     """
     # Read files and convert to a shared projected CRS so the shift is in meters
-    reference_trees = ensure_projected_CRS(gpd.read_file(reference_trees_path))
-    shifted_trees = gpd.read_file(shifted_trees_path).to_crs(reference_trees.crs)
+    read_kwargs = {"fid_as_index": True} if id_column is None else {}
+    reference_trees = ensure_projected_CRS(gpd.read_file(reference_trees_path, **read_kwargs))
+    shifted_trees = gpd.read_file(shifted_trees_path, **read_kwargs).to_crs(reference_trees.crs)
+
+    if id_column is None:
+        # Expose the feature ID (read in as the index) as a column so it's handled like any other ID
+        id_column = "_feature_id"
+        reference_trees = reference_trees.rename_axis(id_column).reset_index()
+        shifted_trees = shifted_trees.rename_axis(id_column).reset_index()
 
     if len(reference_trees) == 0 or len(shifted_trees) == 0:
         raise ValueError("Both the reference and shifted trees must be non-empty")
