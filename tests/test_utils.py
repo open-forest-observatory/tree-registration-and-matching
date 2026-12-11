@@ -1,11 +1,12 @@
 import tempfile
+
 import pandas as pd
 
+from tree_registration_and_matching.example_data import simulate_tree_maps
 from tree_registration_and_matching.utils import (
     compute_relative_translation,
     translate_by_shift,
 )
-from tree_registration_and_matching.example_data import simulate_tree_maps
 
 
 def test_translate_by_shift(shift_x=1.0, shift_y=-2.0, CRS=3310):
