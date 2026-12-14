@@ -1,7 +1,6 @@
-import tempfile
-
 import geopandas as gpd
 import pandas as pd
+import pytest
 from shapely.geometry import Point
 
 from tree_registration_and_matching.example_data import simulate_tree_maps
@@ -41,28 +40,22 @@ def test_drop_dead_trees():
     assert live.index.tolist() == [0, 4]
 
 
-def test_translate_by_shift(shift_x=1.0, shift_y=-2.0, CRS=3310):
-    # Create an example dataset
-    # Convert it to a given CRS
-    # Shift it a specified amount
-    # Compute the shift
-    # Check that the roundtrip worked
+def test_translate_by_shift(tmp_path, shift_x=1.0, shift_y=-2.0, CRS=3310):
+    """Shifting trees with translate_by_shift and recovering the shift is a round trip."""
     example_trees = simulate_tree_maps(CRS=CRS)["obs"]
 
-    shift_file = tempfile.NamedTemporaryFile(suffix=".csv")
-    unshifted_trees_file = tempfile.NamedTemporaryFile(suffix=".gpkg")
-    shifted_trees_file = tempfile.NamedTemporaryFile(suffix=".gpkg")
+    shift_file = tmp_path / "shift.csv"
+    unshifted_trees_file = tmp_path / "unshifted.gpkg"
+    shifted_trees_file = tmp_path / "shifted.gpkg"
 
-    print(unshifted_trees_file)
-    example_trees.to_file(unshifted_trees_file.name)
-
+    example_trees.to_file(unshifted_trees_file)
     pd.DataFrame(
         {
             "estimated_shift_x": [shift_x],
             "estimated_shift_y": [shift_y],
             "shift_CRS": [CRS],
         }
-    ).to_csv(shift_file)
+    ).to_csv(shift_file, index=False)
 
     translated_trees = translate_by_shift(shift_file, example_trees)
     translated_trees.to_file(shifted_trees_file)
@@ -70,3 +63,7 @@ def test_translate_by_shift(shift_x=1.0, shift_y=-2.0, CRS=3310):
     extracted_shift = compute_relative_translation(
         reference_trees_path=unshifted_trees_file, shifted_trees_path=shifted_trees_file
     )
+
+    assert extracted_shift.estimated_shift_x.iloc[0] == pytest.approx(shift_x)
+    assert extracted_shift.estimated_shift_y.iloc[0] == pytest.approx(shift_y)
+    assert extracted_shift.shift_CRS.iloc[0] == CRS
