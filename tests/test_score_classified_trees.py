@@ -1,3 +1,5 @@
+import json
+
 import geopandas as gpd
 import pytest
 from shapely.geometry import Point
@@ -29,3 +31,51 @@ def test_missing_reference_value_raises(tmp_path):
             reference_attribute="species",
             prediction_attribute="predicted_species",
         )
+
+
+def test_reference_and_prediction_remapping(tmp_path):
+    """Both class columns are remapped and trees with unmapped values in either are dropped."""
+    trees = gpd.GeoDataFrame(
+        {
+            "unique_ID": ["1", "2", "3", "4", "5"],
+            "species": ["PIPO", "ABCO", "PIPO", "QUKE", "ABCO"],
+            "predicted_species": [
+                "ponderosa",
+                "white_fir",
+                "white_fir",
+                "ponderosa",
+                "other",
+            ],
+        },
+        geometry=[Point(i, i) for i in range(5)],
+        crs=26910,
+    )
+    tree_predictions_file = tmp_path / "trees.gpkg"
+    trees.to_file(tree_predictions_file)
+
+    reference_class_remap_file = tmp_path / "reference_remap.json"
+    reference_class_remap_file.write_text(json.dumps({"PIPO": "pine", "ABCO": "fir"}))
+    prediction_class_remap_file = tmp_path / "prediction_remap.json"
+    prediction_class_remap_file.write_text(
+        json.dumps({"ponderosa": "pine", "white_fir": "fir"})
+    )
+
+    metrics = score_classified_trees(
+        dataset_id="test",
+        tree_predictions_file=tree_predictions_file,
+        metrics_file=tmp_path / "metrics.json",
+        reference_attribute="species",
+        prediction_attribute="predicted_species",
+        reference_class_remap_file=reference_class_remap_file,
+        prediction_class_remap_file=prediction_class_remap_file,
+    )
+
+    tree_counts = metrics["tree_counts"]
+    # Tree 4 is dropped by the reference remap and tree 5 by the prediction remap
+    assert tree_counts["unmapped_reference_values"] == {"QUKE": 1}
+    assert tree_counts["unmapped_prediction_values"] == {"other": 1}
+    assert tree_counts["n_evaluated_trees"] == 3
+    # Trees 1 and 2 are correct after remapping, tree 3 (pine predicted as fir) is not
+    report = metrics["classification_report"]
+    assert report["pine"]["support"] == 2
+    assert report["accuracy"] == pytest.approx(2 / 3)

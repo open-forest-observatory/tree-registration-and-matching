@@ -6,10 +6,10 @@ from typing import Optional
 import geopandas as gpd
 
 from tree_registration_and_matching.eval import compare_field_drone_attributes
-from tree_registration_and_matching.utils import drop_dead_trees, remap_classes
-
-# Name of the column holding the reference class after remapping
-REFERENCE_CLASS = "reference_class"
+from tree_registration_and_matching.utils import (
+    drop_dead_trees,
+    remap_classes_from_file,
+)
 
 
 def score_classified_trees(
@@ -19,17 +19,19 @@ def score_classified_trees(
     reference_attribute: str,
     prediction_attribute: str,
     confusion_matrix_file: Optional[Path] = None,
-    class_remap_file: Optional[Path] = None,
+    reference_class_remap_file: Optional[Path] = None,
+    prediction_class_remap_file: Optional[Path] = None,
     filter_dead_trees: bool = False,
     live_dead_attribute: Optional[str] = None,
 ) -> dict:
     """Score per-tree class predictions against a reference attribute on the same trees.
 
     Each row of the tree predictions file is a matched tree carrying both the reference value
-    (e.g. field-observed species) and the predicted value. Trees are
-    filtered by the optional class remapping, the optional live/dead filter, and by whether they
-    received a prediction. A classification report is computed on the remaining trees and written,
-    along with counts of how many trees each filtering step removed, to the metrics file.
+    (e.g. field-observed species) and the predicted value. Trees are filtered, in order, by the
+    optional live/dead filter, the optional reference class remapping, whether they received a
+    prediction, and the optional prediction class remapping. A classification report is computed
+    on the remaining trees and written, along with counts of how many trees each filtering step
+    removed, to the metrics file.
 
     Args:
         dataset_id (str):
@@ -45,8 +47,11 @@ def score_classified_trees(
             Column holding the predicted class. Trees with no value are dropped.
         confusion_matrix_file (Path, optional):
             Path to save the confusion matrix figure to. If None, it is not saved. Defaults to None.
-        class_remap_file (Path, optional):
+        reference_class_remap_file (Path, optional):
             JSON file mapping reference values to class names. Trees whose reference value is not a
+            key are dropped. If None, no remapping is done. Defaults to None.
+        prediction_class_remap_file (Path, optional):
+            JSON file mapping predicted values to class names. Trees whose predicted value is not a
             key are dropped. If None, no remapping is done. Defaults to None.
         filter_dead_trees (bool, optional):
             Drop trees whose live/dead attribute is anything other than "Live". Defaults to False.
@@ -74,27 +79,22 @@ def score_classified_trees(
             f"the reference attribute '{reference_attribute}'. Tree unique_IDs: "
             f"{trees.loc[missing_reference, 'unique_ID'].tolist()}"
         )
-    trees = trees.copy()
-    trees[REFERENCE_CLASS] = trees[reference_attribute].astype(str)
-
-    # Remap the reference values to the class names, dropping any that are not in the
-    # remapping.
-    if class_remap_file:
-        with open(class_remap_file, "r") as f:
-            class_remapping = {str(k): str(v) for k, v in json.load(f).items()}
-        mapped_trees = remap_classes(trees, REFERENCE_CLASS, class_remapping)
-        unmapped = ~trees.index.isin(mapped_trees.index)
-        tree_counts["n_dropped_unmapped_class"] = int(unmapped.sum())
-        tree_counts["unmapped_reference_values"] = (
-            trees.loc[unmapped, REFERENCE_CLASS].value_counts().to_dict()
-        )
-        trees = mapped_trees
+    trees[reference_attribute] = trees[reference_attribute].astype(str)
 
     # Drop trees predicted as dead. Anything other than the literal "Live" is dropped.
     if filter_dead_trees:
         live_trees = drop_dead_trees(trees, live_dead_attribute)
         tree_counts["n_dropped_dead"] = len(trees) - len(live_trees)
         trees = live_trees
+
+    # Remap the reference values to the class names, dropping any that are not in the
+    # remapping.
+    if reference_class_remap_file:
+        trees, unmapped_values = remap_classes_from_file(
+            trees, reference_attribute, reference_class_remap_file
+        )
+        tree_counts["n_dropped_unmapped_reference"] = sum(unmapped_values.values())
+        tree_counts["unmapped_reference_values"] = unmapped_values
 
     # Drop trees which have no prediction
     missing_prediction = trees[prediction_attribute].isna()
@@ -104,6 +104,14 @@ def score_classified_trees(
     )
     trees = trees[~missing_prediction].copy()
     trees[prediction_attribute] = trees[prediction_attribute].astype(str)
+
+    # Remap the predicted values to the class names, dropping any that are not in the remapping.
+    if prediction_class_remap_file:
+        trees, unmapped_values = remap_classes_from_file(
+            trees, prediction_attribute, prediction_class_remap_file
+        )
+        tree_counts["n_dropped_unmapped_prediction"] = sum(unmapped_values.values())
+        tree_counts["unmapped_prediction_values"] = unmapped_values
 
     tree_counts["n_evaluated_trees"] = len(trees)
     print(f"[{dataset_id}] Tree counts: {json.dumps(tree_counts, indent=2)}")
@@ -117,24 +125,29 @@ def score_classified_trees(
         drone_trees=trees,
         matched_field_trees_indices=indices,
         matched_drone_trees_indices=indices,
-        field_trees_attribute=REFERENCE_CLASS,
+        field_trees_attribute=reference_attribute,
         drone_trees_attribute=prediction_attribute,
         categorical=True,
         vis_savefile=confusion_matrix_file,
-    )
-    print(
-        f"[{dataset_id}] Classification report: "
-        f"{json.dumps(classification_report, indent=2, default=str)}"
     )
 
     metrics = {
         "dataset_id": dataset_id,
         "reference_attribute": reference_attribute,
-        "class_remap_file": str(class_remap_file) if class_remap_file else "",
+        "reference_class_remap_file": (
+            str(reference_class_remap_file) if reference_class_remap_file else ""
+        ),
+        "prediction_class_remap_file": (
+            str(prediction_class_remap_file) if prediction_class_remap_file else ""
+        ),
         "filter_dead_trees": filter_dead_trees,
         "tree_counts": tree_counts,
         "classification_report": classification_report,
     }
+    print(
+        f"[{dataset_id}] Classification report: "
+        f"{json.dumps(metrics, indent=2, default=str)}"
+    )
     metrics_file.parent.mkdir(parents=True, exist_ok=True)
     with open(metrics_file, "w") as f:
         # Convert any numpy scalars to native python types
@@ -198,9 +211,14 @@ def parse_args():
         help="Path to save the confusion matrix figure to.",
     )
     parser.add_argument(
-        "--class-remap-file",
+        "--reference-class-remap-file",
         type=Path,
         help="JSON file mapping reference values to class names. Unmapped trees are dropped.",
+    )
+    parser.add_argument(
+        "--prediction-class-remap-file",
+        type=Path,
+        help="JSON file mapping predicted values to class names. Unmapped trees are dropped.",
     )
     parser.add_argument(
         "--filter-dead-trees",

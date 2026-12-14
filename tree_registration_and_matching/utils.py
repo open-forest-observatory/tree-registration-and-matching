@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import geopandas as gpd
@@ -212,6 +213,28 @@ def remap_classes(
     trees = trees[trees[class_column].isin(class_remapping.keys())].copy()
     trees[class_column] = trees[class_column].map(class_remapping)
     return trees
+
+
+def remap_classes_from_file(
+    trees: gpd.GeoDataFrame, class_column: str, class_remap_file: Path
+) -> tuple[gpd.GeoDataFrame, dict]:
+    """Remap a class column using a JSON mapping file, dropping trees with unmapped values.
+
+    Args:
+        trees (gpd.GeoDataFrame): The trees to remap
+        class_column (str): The column containing string class values to remap
+        class_remap_file (Path): JSON file mapping the original class values to the new ones
+
+    Returns:
+        gpd.GeoDataFrame: The trees with a mapped value, with the class column remapped
+        dict: The number of dropped trees for each unmapped class value
+    """
+    with open(class_remap_file, "r") as f:
+        class_remapping = {str(k): str(v) for k, v in json.load(f).items()}
+    mapped_trees = remap_classes(trees, class_column, class_remapping)
+    unmapped = ~trees.index.isin(mapped_trees.index)
+    unmapped_values = trees.loc[unmapped, class_column].value_counts().to_dict()
+    return mapped_trees, unmapped_values
 
 
 def drop_dead_trees(
