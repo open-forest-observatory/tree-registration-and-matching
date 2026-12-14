@@ -6,6 +6,7 @@ from typing import Optional
 import geopandas as gpd
 
 from tree_registration_and_matching.eval import compare_field_drone_attributes
+from tree_registration_and_matching.utils import drop_dead_trees, remap_classes
 
 # Name of the column holding the reference class after remapping
 REFERENCE_CLASS = "reference_class"
@@ -77,24 +78,23 @@ def score_classified_trees(
     trees[REFERENCE_CLASS] = trees[reference_attribute].astype(str)
 
     # Remap the reference values to the class names, dropping any that are not in the
-    # remapping. This uses the same semantics as reorganize_chips.py from training.
+    # remapping.
     if class_remap_file:
         with open(class_remap_file, "r") as f:
             class_remapping = {str(k): str(v) for k, v in json.load(f).items()}
-        unmapped = ~trees[REFERENCE_CLASS].isin(class_remapping.keys())
+        mapped_trees = remap_classes(trees, REFERENCE_CLASS, class_remapping)
+        unmapped = ~trees.index.isin(mapped_trees.index)
         tree_counts["n_dropped_unmapped_class"] = int(unmapped.sum())
         tree_counts["unmapped_reference_values"] = (
             trees.loc[unmapped, REFERENCE_CLASS].value_counts().to_dict()
         )
-        trees = trees[~unmapped].copy()
-        trees[REFERENCE_CLASS] = trees[REFERENCE_CLASS].map(class_remapping)
+        trees = mapped_trees
 
-    # Drop trees predicted as dead. Anything other than the literal "Live" is dropped, which
-    # matches the filtering used in training.
+    # Drop trees predicted as dead. Anything other than the literal "Live" is dropped.
     if filter_dead_trees:
-        not_live = trees[live_dead_attribute] != "Live"
-        tree_counts["n_dropped_dead"] = int(not_live.sum())
-        trees = trees[~not_live]
+        live_trees = drop_dead_trees(trees, live_dead_attribute)
+        tree_counts["n_dropped_dead"] = len(trees) - len(live_trees)
+        trees = live_trees
 
     # Drop trees which have no prediction
     missing_prediction = trees[prediction_attribute].isna()
