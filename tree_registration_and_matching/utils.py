@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import geopandas as gpd
@@ -194,3 +195,59 @@ def is_overstory(tree_dataset: gpd.GeoDataFrame, heights_column="height"):
     is_overstory = np.logical_not(np.any(shorter_and_under_threshold, axis=1))
 
     return is_overstory
+
+
+def remap_classes(
+    trees: gpd.GeoDataFrame, class_column: str, class_remapping: dict
+) -> gpd.GeoDataFrame:
+    """Remap the values of a class column, dropping trees whose value is not in the remapping.
+
+    Args:
+        trees (gpd.GeoDataFrame): The trees to remap
+        class_column (str): The column containing the class values to remap
+        class_remapping (dict): Mapping from the original class values to the new ones
+
+    Returns:
+        gpd.GeoDataFrame: The trees with a mapped value, with the class column remapped
+    """
+    trees = trees[trees[class_column].isin(class_remapping.keys())].copy()
+    trees[class_column] = trees[class_column].map(class_remapping)
+    return trees
+
+
+def remap_classes_from_file(
+    trees: gpd.GeoDataFrame, class_column: str, class_remap_file: Path
+) -> tuple[gpd.GeoDataFrame, dict]:
+    """Remap a class column using a JSON mapping file, dropping trees with unmapped values.
+
+    Args:
+        trees (gpd.GeoDataFrame): The trees to remap
+        class_column (str): The column containing string class values to remap
+        class_remap_file (Path): JSON file mapping the original class values to the new ones
+
+    Returns:
+        gpd.GeoDataFrame: The trees with a mapped value, with the class column remapped
+        dict: The number of dropped trees for each unmapped class value
+    """
+    with open(class_remap_file, "r") as f:
+        class_remapping = {str(k): str(v) for k, v in json.load(f).items()}
+    mapped_trees = remap_classes(trees, class_column, class_remapping)
+    unmapped = ~trees.index.isin(mapped_trees.index)
+    unmapped_values = trees.loc[unmapped, class_column].value_counts().to_dict()
+    return mapped_trees, unmapped_values
+
+
+def drop_dead_trees(
+    trees: gpd.GeoDataFrame, live_dead_column: str, live_value: str = "Live"
+) -> gpd.GeoDataFrame:
+    """Drop trees that are not live. Any value other than live_value is treated as dead.
+
+    Args:
+        trees (gpd.GeoDataFrame): The trees to filter
+        live_dead_column (str): The column containing the live/dead status
+        live_value (str, optional): The value indicating a live tree. Defaults to "Live".
+
+    Returns:
+        gpd.GeoDataFrame: Only the live trees
+    """
+    return trees[trees[live_dead_column] == live_value]
