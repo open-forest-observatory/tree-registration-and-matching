@@ -47,6 +47,7 @@ def test_translate_by_shift(tmp_path, shift_x=1.0, shift_y=-2.0, CRS=3310):
     shift_file = tmp_path / "shift.csv"
     unshifted_trees_file = tmp_path / "unshifted.gpkg"
     shifted_trees_file = tmp_path / "shifted.gpkg"
+    shifted_perturbed_trees_file = tmp_path / "shifted_perturbed.gpkg"
 
     example_trees.to_file(unshifted_trees_file)
     pd.DataFrame(
@@ -67,3 +68,16 @@ def test_translate_by_shift(tmp_path, shift_x=1.0, shift_y=-2.0, CRS=3310):
     assert extracted_shift.estimated_shift_x.iloc[0] == pytest.approx(shift_x)
     assert extracted_shift.estimated_shift_y.iloc[0] == pytest.approx(shift_y)
     assert extracted_shift.shift_CRS.iloc[0] == CRS
+
+    # Perturb the first tree so the displacements are no longer a single translation
+    perturbed = translated_trees.index[:1]
+    translated_trees.loc[perturbed, "geometry"] = translated_trees.loc[
+        perturbed
+    ].translate(xoff=1.0, yoff=1.0)
+    translated_trees.to_file(shifted_perturbed_trees_file)
+
+    with pytest.raises(ValueError, match="residual"):
+        compute_relative_translation(
+            reference_trees_path=unshifted_trees_file,
+            shifted_trees_path=shifted_perturbed_trees_file,
+        )
