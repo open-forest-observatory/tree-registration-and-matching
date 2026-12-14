@@ -14,7 +14,6 @@ REFERENCE_CLASS = "reference_class"
 def score_classified_trees(
     dataset_id: str,
     tree_predictions_file: Path,
-    image_level_predictions_file: Path,
     metrics_file: Path,
     reference_attribute: str,
     prediction_attribute: str,
@@ -26,7 +25,7 @@ def score_classified_trees(
     """Score per-tree class predictions against a reference attribute on the same trees.
 
     Each row of the tree predictions file is a matched tree carrying both the reference value
-    (e.g. field-observed species) and the predicted value (aggregated from image chips). Trees are
+    (e.g. field-observed species) and the predicted value. Trees are
     filtered by the optional class remapping, the optional live/dead filter, and by whether they
     received a prediction. A classification report is computed on the remaining trees and written,
     along with counts of how many trees each filtering step removed, to the metrics file.
@@ -37,9 +36,6 @@ def score_classified_trees(
         tree_predictions_file (Path):
             Vector file of matched trees. Must contain "unique_ID", the reference attribute, the
             prediction attribute and, if filtering dead trees, the live/dead attribute.
-        image_level_predictions_file (Path):
-            JSON file whose keys are chip paths. The stem of each chip path must be the unique_ID
-            of a tree in the tree predictions file.
         metrics_file (Path):
             Path to write the metrics to as JSON.
         reference_attribute (str):
@@ -58,41 +54,12 @@ def score_classified_trees(
             Defaults to None.
 
     Raises:
-        ValueError: If required columns are missing, chips reference trees not in the tree
-            predictions file, any tree is missing a reference value, or no trees remain after
-            filtering.
+        ValueError: If any tree is missing a reference value.
 
     Returns:
         dict: The metrics that were written to the metrics file.
     """
-    if filter_dead_trees and not live_dead_attribute:
-        raise ValueError(
-            "live_dead_attribute must be provided if filter_dead_trees is set"
-        )
-
     trees = gpd.read_file(tree_predictions_file)
-
-    required_columns = ["unique_ID", reference_attribute, prediction_attribute]
-    if filter_dead_trees:
-        required_columns.append(live_dead_attribute)
-    missing_columns = [c for c in required_columns if c not in trees.columns]
-    if missing_columns:
-        raise ValueError(
-            f"Columns {missing_columns} not found in {tree_predictions_file}; "
-            f"available columns: {list(trees.columns)}"
-        )
-
-    # Every chip should correspond to a matched tree, since the chips were generated from the
-    # matched crowns. Predictions for any other chip would be silently discarded when they are
-    # aggregated to trees, so this indicates a problem with the input data.
-    with open(image_level_predictions_file, "r") as f:
-        chip_tree_IDs = {Path(chip_path).stem for chip_path in json.load(f).keys()}
-    unmatched_chip_tree_IDs = chip_tree_IDs - set(trees["unique_ID"].astype(str))
-    if unmatched_chip_tree_IDs:
-        raise ValueError(
-            f"[{dataset_id}] Chips were found for {len(unmatched_chip_tree_IDs)} tree IDs which "
-            f"are not in the matched trees: {sorted(unmatched_chip_tree_IDs)}"
-        )
 
     # Track how many trees are removed by each filtering step
     tree_counts = {"n_matched_trees": len(trees)}
@@ -129,7 +96,7 @@ def score_classified_trees(
         tree_counts["n_dropped_dead"] = int(not_live.sum())
         trees = trees[~not_live]
 
-    # Drop trees which were not observed in any chip and therefore have no prediction
+    # Drop trees which have no prediction
     missing_prediction = trees[prediction_attribute].isna()
     tree_counts["n_dropped_no_prediction"] = int(missing_prediction.sum())
     tree_counts["no_prediction_unique_IDs"] = (
@@ -140,8 +107,6 @@ def score_classified_trees(
 
     tree_counts["n_evaluated_trees"] = len(trees)
     print(f"[{dataset_id}] Tree counts: {json.dumps(tree_counts, indent=2)}")
-    if len(trees) == 0:
-        raise ValueError(f"[{dataset_id}] No trees remain to evaluate after filtering")
 
     # The reference and predicted classes are both columns of the same rows, so every row is
     # its own match
@@ -210,12 +175,6 @@ def parse_args():
         type=Path,
         required=True,
         help="Vector file of matched trees with reference and predicted attributes.",
-    )
-    parser.add_argument(
-        "--image-level-predictions-file",
-        type=Path,
-        required=True,
-        help="JSON file whose keys are chip paths named by tree unique_ID.",
     )
     parser.add_argument(
         "--metrics-file",
