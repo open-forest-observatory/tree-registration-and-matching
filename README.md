@@ -26,6 +26,16 @@ Finally, height is imputed for all trees that do not have a field-measured value
 ### Tree matching
 A single plot worth of data is provided [here](https://ucdavis.box.com/v/TRAM-matching-example) for testing tree field-to-drone tree matching. It should be treated as an illustrative example with no specific ground truth outcome. This data should be also be downloaded and placed inside the `data` folder. At this time, the main use for this data is the `tree_registration_and_matching/entrypoints/match_field_attributes_to_drone.py` script.
 
+For example
+```
+python tree_registration_and_matching/entrypoints/match_field_attributes_to_drone.py \
+    data/matching-example/field-trees.gpkg \
+    data/matching-example/detected-tree-tops.gpkg \
+    data/matching-example/detected-tree-crowns.gpkg \
+    data/matching-example/field-bounds.gpkg \
+    data/matching-example/matched-crowns.gpkg
+```
+
 
 ## Running real-world examples
 Using the data described here, you can run both the `examples/example_registratiration_real_data_CHM.ipynb` and `examples/example_registration_real_data_MEE.ipynb` notebooks. The first one is a canopy height model (CHM) approach which computes the correlation between the field-measured heights and the corresponding location on the CHM. The latter uses trees detected from the CHM and tries to match these to the observed trees.

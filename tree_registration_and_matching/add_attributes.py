@@ -47,17 +47,17 @@ def match_field_and_drone_trees(
     # Maybe filter some of the short trees
     # Compute the full distance matrix or at least the top n matches
     matched_field_tree_inds, matched_drone_tree_inds = match_trees_singlestratum(
-        field_trees=field_trees, drone_trees=drone_trees, vis=False
+        field_trees=field_trees, drone_trees=drone_trees
     )
 
     # Compute field trees that were matched. Take a copy to avoid a warning about modifying a
     # a view.
-    matched_field_trees = field_trees.iloc[matched_field_tree_inds].copy()
+    matched_field_trees = field_trees.loc[matched_field_tree_inds].copy()
     # Drop the geometry from the field trees since we don't want to keep it
     matched_field_trees.drop("geometry", axis=1, inplace=True)
     # Compute the "unique_ID" for matched drone trees. This is a crosswalk with the
     # "treetop_unique_ID" field in the crown polygons
-    drone_tree_unique_IDs = drone_trees.iloc[
+    drone_tree_unique_IDs = drone_trees.loc[
         matched_drone_tree_inds
     ].unique_ID.to_numpy()
     # These two variables, matched_field_trees and drone_tree_unique_IDs, are now ordered in the same way
