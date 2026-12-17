@@ -59,7 +59,13 @@ def test_match_field_and_drone_trees():
 
     # All crowns are retained, and only the matched ones have field attributes
     crowns = crowns.sort_values("treetop_unique_ID")
-    assert crowns["species_code"].fillna("").tolist() == ["PICO", "PIPO", "PSME", "", ""]
+    assert crowns["species_code"].fillna("").tolist() == [
+        "PICO",
+        "PIPO",
+        "PSME",
+        "",
+        "",
+    ]
     # Colliding column names are suffixed
     assert {"height_drone", "height_field"} <= set(crowns.columns)
     assert crowns.crs == drone_crowns.crs
@@ -79,7 +85,10 @@ def test_match_field_and_drone_trees_keep_only_matched():
         crs=CRS,
     )
     drone_crowns = gpd.GeoDataFrame(
-        {"treetop_unique_ID": drone_trees["unique_ID"], "unique_ID": ["00011", "00012"]},
+        {
+            "treetop_unique_ID": drone_trees["unique_ID"],
+            "unique_ID": ["00011", "00012"],
+        },
         geometry=drone_trees.buffer(2),
         crs=CRS,
     )
