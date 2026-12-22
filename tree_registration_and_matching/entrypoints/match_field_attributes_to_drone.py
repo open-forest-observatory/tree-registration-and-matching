@@ -59,7 +59,7 @@ def match_field_attributes_to_drone(
         min_fraction_matched_trees (float | None, optional):
             Fail if fewer than this fraction of live field trees over
             fraction_min_height match a drone tree. If drone_bounds_file is provided,
-            first subset to this region. If None, the check is skipped. Defaults to 0.3.
+            first subset to this region. If None, the check is skipped. Defaults to None.
         fraction_min_height (float, optional):
             Evaluate trees over this height to determine if min_fraction_matched_trees
             field trees matched. If drone_bounds_file is provided, first subset to this
