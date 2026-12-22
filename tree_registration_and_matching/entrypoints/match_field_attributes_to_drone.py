@@ -5,11 +5,14 @@ from pathlib import Path
 import geopandas as gpd
 
 from tree_registration_and_matching.add_attributes import match_field_and_drone_trees
+from tree_registration_and_matching.eval import compute_fraction_matched
 from tree_registration_and_matching.utils import ensure_height_is_present, is_overstory
 
 DEFAULT_MIN_FIELD_HEIGHT = 10.0
 DEFAULT_MIN_MATCHED_TREES = 10
 DEFAULT_MAX_DECAY_CLASS = 2
+DEFAULT_MIN_FRACTION_MATCHED_TREES = None
+DEFAULT_FRACTION_MIN_HEIGHT = 15.0
 
 
 def match_field_attributes_to_drone(
@@ -18,25 +21,54 @@ def match_field_attributes_to_drone(
     drone_crowns_file: Path | str,
     field_bounds_file: Path | str,
     output_file: Path | str,
+    drone_bounds_file: Path | str | None = None,
     min_field_height: float = DEFAULT_MIN_FIELD_HEIGHT,
     min_matched_trees: int = DEFAULT_MIN_MATCHED_TREES,
     max_decay_class: int = DEFAULT_MAX_DECAY_CLASS,
+    min_fraction_matched_trees: float | None = DEFAULT_MIN_FRACTION_MATCHED_TREES,
+    fraction_min_height: float = DEFAULT_FRACTION_MIN_HEIGHT,
 ):
-    """Apply pre- and post-matching business logic which is specific to attributes in the OFO catalog
+    """Apply pre- and post-matching business logic which is specific to attributes in
+    the OFO catalog
 
     Args:
-        field_trees_file (Path | str): Path to the field surveyed trees, represented as points. These data should have the following attributes: decay_class, live_dead, height, height_allometric, and dbh.
-        drone_trees_file (Path | str): Path to the drone detected tree tops, represented as points
-        drone_crowns_file (Path | str): Path to the drone detected tree crowns, represented as polygons. These are linked to the tree tops by the tree_top_unique_ID which corresponds to the tree top unique ID field
-        field_bounds_file (Path | str): Path to the extent of what was surveyed in the field survey.
-        output_file (Path | str): Path to write the drone crowns with additional field attributes to.
-        min_field_height (float, optional): The minimum height of trees to be retained after matching. Defaults to 10.0.
-        min_matched_trees (int, optional): The minimum number of trees that must be matched to write anything out. Defaults to 10.
-        max_decay_class (int, optional): The maximum decay class of trees to be retained. Defaults to 2.
+        field_trees_file (Path | str):
+            Path to the field surveyed trees, represented as points. These data should
+            have the following attributes: decay_class, live_dead, height,
+            height_allometric, and dbh.
+        drone_trees_file (Path | str):
+            Path to the drone detected tree tops, represented as points
+        drone_crowns_file (Path | str):
+            Path to the drone detected tree crowns, represented as polygons. These are
+            linked to the tree tops by the treetop_unique_ID which corresponds to the
+            tree top unique ID field
+        field_bounds_file (Path | str):
+            Path to the extent of what was surveyed in the field survey.
+        output_file (Path | str):
+            Path to write the drone crowns with additional field attributes to.
+        drone_bounds_file (Path | str | None):
+            Path to the bounds of the drone survey. Only used to determine if a high
+            enough fraction matched.
+        min_field_height (float, optional):
+            The minimum height of trees to be retained after matching. Defaults to 10.0.
+        min_matched_trees (int, optional):
+            The minimum number of trees that must be matched to write anything out.
+            Defaults to 10.
+        max_decay_class (int, optional):
+            The maximum decay class of trees to be retained. Defaults to 2.
+        min_fraction_matched_trees (float | None, optional):
+            Fail if fewer than this fraction of live field trees over
+            fraction_min_height match a drone tree. If drone_bounds_file is provided,
+            first subset to this region. If None, the check is skipped. Defaults to None.
+        fraction_min_height (float, optional):
+            Evaluate trees over this height to determine if min_fraction_matched_trees
+            field trees matched. If drone_bounds_file is provided, first subset to this
+            region. Defaults to 15.0.
 
     Raises:
         ValueError: If no trees meet the criteria for matching
         ValueError: If not enough trees are matched
+        ValueError: If too small a fraction of field trees are matched
     """
     # Read the files
     field_trees = gpd.read_file(field_trees_file)
@@ -91,13 +123,34 @@ def match_field_attributes_to_drone(
     final_n_matched = len(drone_crowns_with_additional_attributes)
     logging.info(f"After filtering all matched trees, {final_n_matched} trees remain")
 
-    if final_n_matched >= min_matched_trees:
-        # Save the drone crowns with additional field attributes to the file
-        output_file = Path(output_file)
-        output_file.parent.mkdir(exist_ok=True, parents=True)
-        drone_crowns_with_additional_attributes.to_file(output_file)
-    else:
+    if final_n_matched < min_matched_trees:
         raise ValueError(f"Not enough matched trees (only {final_n_matched})")
+
+    # Only do the check if the fraction is provided
+    if min_fraction_matched_trees is not None:
+        drone_bounds = (
+            gpd.read_file(drone_bounds_file) if drone_bounds_file is not None else None
+        )
+        # Dead trees were dropped from the matched trees, so drop them from the field trees too.
+        # Otherwise they would always count as unmatched.
+        fraction_matched = compute_fraction_matched(
+            field_trees=field_trees[field_trees.live_dead != "D"],
+            matched_trees=drone_crowns_with_additional_attributes,
+            min_height=fraction_min_height,
+            bounds=drone_bounds,
+        )
+        logging.info(
+            f"{fraction_matched:.2f} of field trees over {fraction_min_height}m matched"
+        )
+        if fraction_matched < min_fraction_matched_trees:
+            raise ValueError(
+                f"Only {fraction_matched:.2f} of field trees over {fraction_min_height}m "
+                f"matched, below the minimum of {min_fraction_matched_trees}"
+            )
+
+    output_file = Path(output_file)
+    output_file.parent.mkdir(exist_ok=True, parents=True)
+    drone_crowns_with_additional_attributes.to_file(output_file)
 
 
 def parse_args():
@@ -117,7 +170,7 @@ def parse_args():
     parser.add_argument(
         "drone_crowns_file",
         type=Path,
-        help="Path to the drone detected tree crowns, represented as polygons. These are linked to the tree tops by the tree_top_unique_ID",
+        help="Path to the drone detected tree crowns, represented as polygons. These are linked to the tree tops by the treetop_unique_ID",
     )
     parser.add_argument(
         "field_bounds_file",
@@ -146,6 +199,23 @@ def parse_args():
         type=int,
         default=DEFAULT_MAX_DECAY_CLASS,
         help=f"The maximum decay class of trees to be retained. Defaults to {DEFAULT_MAX_DECAY_CLASS}.",
+    )
+    parser.add_argument(
+        "--drone-bounds-file",
+        type=Path,
+        help="Path to the bounds of the drone survey. Only used to determine if a high enough fraction matched.",
+    )
+    parser.add_argument(
+        "--min-fraction-matched-trees",
+        type=float,
+        default=DEFAULT_MIN_FRACTION_MATCHED_TREES,
+        help=f"Fail if fewer than this fraction of live field trees over --fraction-min-height match a drone tree. Defaults to {DEFAULT_MIN_FRACTION_MATCHED_TREES}.",
+    )
+    parser.add_argument(
+        "--fraction-min-height",
+        type=float,
+        default=DEFAULT_FRACTION_MIN_HEIGHT,
+        help=f"Evaluate trees over this height when computing the fraction matched. Defaults to {DEFAULT_FRACTION_MIN_HEIGHT}.",
     )
     return parser.parse_args()
 

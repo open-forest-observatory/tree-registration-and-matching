@@ -276,3 +276,42 @@ def compare_field_drone_attributes(
     plt.close()
 
     return metrics
+
+
+def compute_fraction_matched(
+    field_trees: gpd.GeoDataFrame,
+    matched_trees: gpd.GeoDataFrame,
+    min_height: float,
+    field_height_column: str = "height",
+    matched_height_column: str = "height_field",
+    bounds: gpd.GeoDataFrame | None = None,
+) -> float:
+    """Compute the fraction of field trees over a height threshold that were matched.
+
+    Args:
+        field_trees (gpd.GeoDataFrame): The field trees that were candidates for matching
+        matched_trees (gpd.GeoDataFrame):
+            The matched trees, carrying the field-measured height of their matched field tree
+        min_height (float): Only consider trees with a field-measured height above this value
+        field_height_column (str, optional):
+            The height column in field_trees. Defaults to "height".
+        matched_height_column (str, optional):
+            The field-measured height column in matched_trees. Defaults to "height_field".
+        bounds (gpd.GeoDataFrame | None, optional):
+            If provided, only consider trees which intersect these bounds. Defaults to None.
+
+    Returns:
+        float: The number of matched trees divided by the number of field trees
+    """
+    field_trees = field_trees[field_trees[field_height_column] > min_height]
+    matched_trees = matched_trees[matched_trees[matched_height_column] > min_height]
+
+    if bounds is not None:
+        field_trees = field_trees[
+            field_trees.intersects(bounds.to_crs(field_trees.crs).union_all())
+        ]
+        matched_trees = matched_trees[
+            matched_trees.intersects(bounds.to_crs(matched_trees.crs).union_all())
+        ]
+
+    return len(matched_trees) / len(field_trees)
