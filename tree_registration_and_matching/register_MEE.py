@@ -6,6 +6,11 @@ import matplotlib.pyplot as plt
 import numpy as np
 from shapely.affinity import translate
 
+from tree_registration_and_matching.constants import (
+    DEFAULT_SEARCH_DISTANCE_FUN_INTERCEPT,
+    DEFAULT_SEARCH_DISTANCE_FUN_SLOPE,
+    DEFAULT_SEARCH_HEIGHT_PROPORTION,
+)
 from tree_registration_and_matching.eval import obj_mee_matching
 from tree_registration_and_matching.utils import ensure_projected_CRS
 
@@ -110,7 +115,39 @@ def find_best_shift(
     return best_shift
 
 
-def align_plot(field_trees, drone_trees, obs_bounds, height_column="height", vis=False):
+def align_plot(
+    field_trees: gpd.GeoDataFrame,
+    drone_trees: gpd.GeoDataFrame,
+    obs_bounds: gpd.GeoDataFrame,
+    height_column: str = "height",
+    vis: bool = False,
+    search_height_proportion: float = DEFAULT_SEARCH_HEIGHT_PROPORTION,
+    search_distance_fun_slope: float = DEFAULT_SEARCH_DISTANCE_FUN_SLOPE,
+    search_distance_fun_intercept: float = DEFAULT_SEARCH_DISTANCE_FUN_INTERCEPT,
+):
+    """Find the shift of the field trees that best matches them to the drone trees.
+
+    A coarse grid search is followed by a fine one centered on the coarse result. Each candidate
+    shift is scored by the F1 score of matching (obj_mee_matching).
+
+    Args:
+        field_trees (gpd.GeoDataFrame): The field trees, represented as points
+        drone_trees (gpd.GeoDataFrame): The drone trees, represented as points
+        obs_bounds (gpd.GeoDataFrame): The region that was surveyed in the field
+        height_column (str, optional):
+            The height column in both field_trees and drone_trees. Defaults to "height".
+        vis (bool, optional): Visualize the coarse search. Defaults to False.
+        search_height_proportion (float, optional):
+            Passed to the matcher. Defaults to DEFAULT_SEARCH_HEIGHT_PROPORTION.
+        search_distance_fun_slope (float, optional):
+            Passed to the matcher. Defaults to DEFAULT_SEARCH_DISTANCE_FUN_SLOPE.
+        search_distance_fun_intercept (float, optional):
+            Passed to the matcher. Defaults to DEFAULT_SEARCH_DISTANCE_FUN_INTERCEPT.
+
+    Returns:
+        np.array: The (x, y) shift that should be applied to the field trees
+        gpd.GeoDataFrame: The shifted field trees
+    """
     original_field_CRS = field_trees.crs
     # Transform the drone trees to a cartesian CRS if not already
     field_trees = ensure_projected_CRS(field_trees)
@@ -119,13 +156,20 @@ def align_plot(field_trees, drone_trees, obs_bounds, height_column="height", vis
     drone_trees.to_crs(field_trees.crs, inplace=True)
     obs_bounds.to_crs(field_trees.crs, inplace=True)
 
+    matching_kwargs = {
+        "height_column": height_column,
+        "search_height_proportion": search_height_proportion,
+        "search_distance_fun_slope": search_distance_fun_slope,
+        "search_distance_fun_intercept": search_distance_fun_intercept,
+    }
+
     # First compute a rough shift and then a fine one
     coarse_shift = find_best_shift(
         field_trees=field_trees,
         drone_trees=drone_trees,
         obs_bounds=obs_bounds,
         objective_function=obj_mee_matching,
-        objective_function_kwargs={"height_column": height_column},
+        objective_function_kwargs=matching_kwargs,
         search_increment=1,
         search_window=10,
         vis=vis,
@@ -136,7 +180,7 @@ def align_plot(field_trees, drone_trees, obs_bounds, height_column="height", vis
         drone_trees=drone_trees,
         obs_bounds=obs_bounds,
         objective_function=obj_mee_matching,
-        objective_function_kwargs={"height_column": height_column},
+        objective_function_kwargs=matching_kwargs,
         search_window=2,
         search_increment=0.2,
         base_shift=coarse_shift,
