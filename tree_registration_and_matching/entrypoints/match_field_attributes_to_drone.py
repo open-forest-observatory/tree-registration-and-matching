@@ -4,12 +4,12 @@ from pathlib import Path
 
 import geopandas as gpd
 
+from tree_registration_and_matching.add_attributes import match_field_and_drone_trees
 from tree_registration_and_matching.constants import (
     DEFAULT_SEARCH_DISTANCE_FUN_INTERCEPT,
     DEFAULT_SEARCH_DISTANCE_FUN_SLOPE,
     DEFAULT_SEARCH_HEIGHT_PROPORTION,
 )
-from tree_registration_and_matching.add_attributes import match_field_and_drone_trees
 from tree_registration_and_matching.eval import compute_fraction_matched
 from tree_registration_and_matching.utils import ensure_height_is_present, is_overstory
 
