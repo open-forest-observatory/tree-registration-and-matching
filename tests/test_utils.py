@@ -7,9 +7,9 @@ from tree_registration_and_matching.example_data import simulate_tree_maps
 from tree_registration_and_matching.utils import (
     compute_relative_translation,
     drop_dead_trees,
+    ensure_height_is_present,
     remap_classes,
     translate_by_shift,
-    ensure_height_is_present,
 )
 
 
