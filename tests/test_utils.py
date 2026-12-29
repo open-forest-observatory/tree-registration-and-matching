@@ -9,6 +9,7 @@ from tree_registration_and_matching.utils import (
     drop_dead_trees,
     remap_classes,
     translate_by_shift,
+    ensure_height_is_present,
 )
 
 
@@ -38,6 +39,28 @@ def test_drop_dead_trees():
     live = drop_dead_trees(trees, "status")
 
     assert live.index.tolist() == [0, 4]
+
+
+def test_ensure_height_is_present():
+    """Height comes from height, then height_allometric, then DBH; other rows are dropped."""
+    nan = float("nan")
+    trees = make_trees(
+        height=[10.0, nan, nan, nan, 12.0],
+        height_allometric=[nan, 8.0, nan, nan, 99.0],
+        dbh=[nan, nan, 30.0, nan, nan],
+    )
+    original = trees.copy()
+
+    with_height = ensure_height_is_present(trees)
+
+    # Every remaining tree has a height
+    assert with_height["height"].notna().all()
+    # Rows with any of height, height_allometric, or dbh are kept; the row with none is dropped
+    assert with_height.index.tolist() == [0, 1, 2, 4]
+    # Measured height takes precedence, then the pre-computed allometric height
+    assert with_height.loc[[0, 1, 4], "height"].tolist() == [10.0, 8.0, 12.0]
+    # The input is not modified
+    pd.testing.assert_frame_equal(trees, original)
 
 
 def test_translate_by_shift(tmp_path, shift_x=1.0, shift_y=-2.0, CRS=3310):

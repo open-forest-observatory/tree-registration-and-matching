@@ -206,44 +206,42 @@ def compute_relative_translation(
 
 
 def ensure_height_is_present(
-    ground_reference_trees: gpd.GeoDataFrame, height_col: str = "height"
+    ground_reference_trees: gpd.GeoDataFrame,
+    height_col: str = "height",
+    allometric_height_col="height_allometric",
 ) -> gpd.GeoDataFrame:
     """
     Ensure that every row has a height attribute with the following proceedure:
-    * If height is present, this is used
+    * If height is present, use this
+    * If the allometric_height field is present, use this
     * Then, fill in with allometric height derived from DBH
     * Finally, drop any trees without a height
 
     Args:
         ground_reference_trees (gpd.GeoDataFrame): The trees to add height to
         height_col (str): Which column represents the height. Defaults to "height".
+        allometric_height_col (str):
+            Which column represents pre-computed allometric height. Defaults to "height_allometric".
 
     Returns:
         gpd.GeoDataFrame: The ground reference trees with every row having the height attributes
     """
-    # TODO Previously, the first step was to rely on the 'height_allometric' field as the first
-    # source of imputation. As of 11/23/2026, this field is not valid and the only provided value
-    # 1.0, which is erronous.
+    # Copy so the caller's data frame is not modified
+    trees = ground_reference_trees.copy()
 
-    # For any trees missing height values that have DBH, use an allometric equation to compute
-    # the height
-    nan_height = ground_reference_trees[height_col].isna()
-    # These parameters were fit on paired height, DBH data from Western conifers dataset.
+    # First replace any missing height values with pre-computed allometric values
+    trees[height_col] = trees[height_col].fillna(trees[allometric_height_col])
+
+    # For any trees still missing height values, use an allometric equation on DBH.
+    # Trees without DBH get NaN here and are dropped below.
+    # These parameters were fit on paired height, DBH data from a Western conifers dataset.
     allometric_height_func = lambda x: 1.3 + np.exp(
         -0.3136489123372108 + 0.84623571 * np.log(x)
     )
-    # Compute the allometric height and assign it
-    allometric_height = allometric_height_func(
-        ground_reference_trees[nan_height].dbh.to_numpy()
-    )
-    ground_reference_trees.loc[nan_height, height_col] = allometric_height
+    trees[height_col] = trees[height_col].fillna(allometric_height_func(trees.dbh))
 
     # Filter out any trees that still don't have height
-    ground_reference_trees = ground_reference_trees[
-        ~ground_reference_trees[height_col].isna()
-    ]
-
-    return ground_reference_trees
+    return trees[trees[height_col].notna()]
 
 
 def is_overstory(tree_dataset: gpd.GeoDataFrame, heights_column="height"):
