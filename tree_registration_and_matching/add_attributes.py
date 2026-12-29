@@ -2,6 +2,11 @@ import geopandas as gpd
 import numpy as np
 import pandas as pd
 
+from tree_registration_and_matching.constants import (
+    DEFAULT_SEARCH_DISTANCE_FUN_INTERCEPT,
+    DEFAULT_SEARCH_DISTANCE_FUN_SLOPE,
+    DEFAULT_SEARCH_HEIGHT_PROPORTION,
+)
 from tree_registration_and_matching.eval import match_trees_singlestratum
 from tree_registration_and_matching.utils import ensure_projected_CRS
 
@@ -13,6 +18,10 @@ def match_field_and_drone_trees(
     field_perim: gpd.GeoDataFrame,
     field_buffer_dist: float = 10.0,
     keep_only_matched_crowns: bool = False,
+    search_height_proportion: float = DEFAULT_SEARCH_HEIGHT_PROPORTION,
+    search_distance_fun_slope: float = DEFAULT_SEARCH_DISTANCE_FUN_SLOPE,
+    search_distance_fun_intercept: float = DEFAULT_SEARCH_DISTANCE_FUN_INTERCEPT,
+    height_column: str = "height",
 ) -> gpd.GeoDataFrame:
     """
     Add information from the field points to the drone crowns, using the corresponding tree tops
@@ -25,6 +34,16 @@ def match_field_and_drone_trees(
         field_perim (gpd.GeoDataFrame): GeoDataFrame with a single polygon geometry representing the surveyed area corresponding
         field_buffer_dist (float, optional): Consider matching to drone trees within this distance of the field trees. Defaults to 10.0.
         keep_only_matched_crowns (bool, optional): Whether to keep only the crowns that have matched field trees. Defaults to False.
+        search_height_proportion (float, optional):
+            Drone trees can only match a field tree if their heights differ by less than this
+            proportion of the field tree's height. Defaults to DEFAULT_SEARCH_HEIGHT_PROPORTION.
+        search_distance_fun_slope (float, optional):
+            Drone trees can only match a field tree within a distance of
+            slope * field height + intercept. Defaults to DEFAULT_SEARCH_DISTANCE_FUN_SLOPE.
+        search_distance_fun_intercept (float, optional):
+            See search_distance_fun_slope. Defaults to DEFAULT_SEARCH_DISTANCE_FUN_INTERCEPT.
+        height_column (str, optional):
+            The height column in both field_trees and drone_trees. Defaults to "height".
 
     Returns:
         gpd.GeoDataFrame: Drone crowns with additional attributes from the field survey
@@ -47,7 +66,12 @@ def match_field_and_drone_trees(
     # Maybe filter some of the short trees
     # Compute the full distance matrix or at least the top n matches
     matched_field_tree_inds, matched_drone_tree_inds = match_trees_singlestratum(
-        field_trees=field_trees, drone_trees=drone_trees
+        field_trees=field_trees,
+        drone_trees=drone_trees,
+        search_height_proportion=search_height_proportion,
+        search_distance_fun_slope=search_distance_fun_slope,
+        search_distance_fun_intercept=search_distance_fun_intercept,
+        height_col=height_column,
     )
 
     # Compute field trees that were matched. Take a copy to avoid a warning about modifying a

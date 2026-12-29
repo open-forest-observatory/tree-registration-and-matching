@@ -7,6 +7,11 @@ import geopandas as gpd
 import numpy as np
 import pandas as pd
 
+from tree_registration_and_matching.constants import (
+    DEFAULT_SEARCH_DISTANCE_FUN_INTERCEPT,
+    DEFAULT_SEARCH_DISTANCE_FUN_SLOPE,
+    DEFAULT_SEARCH_HEIGHT_PROPORTION,
+)
 from tree_registration_and_matching.eval import (
     compare_field_drone_attributes,
     obj_mee_matching,
@@ -89,6 +94,9 @@ def score_detected_trees(
     vis_attribute_scoring: bool = False,
     vis_attribute_scoring_savefile: Path | None = None,
     predicted_attribute_savefile: Path | None = None,
+    search_height_proportion: float = DEFAULT_SEARCH_HEIGHT_PROPORTION,
+    search_distance_fun_slope: float = DEFAULT_SEARCH_DISTANCE_FUN_SLOPE,
+    search_distance_fun_intercept: float = DEFAULT_SEARCH_DISTANCE_FUN_INTERCEPT,
 ) -> dict:
     """Compute the F1 score for how many field trees were matched by drone-detected trees.
     Adapted from: https://github.com/open-forest-observatory/ofo-r/blob/3e3d138ffd99539affb7158979d06fc535bc1066/R/tree-map-alignment.R#L138
@@ -111,6 +119,17 @@ def score_detected_trees(
         vis_attribute_scoring (bool, optional): Should the scoring results be visualized to the screen. Defaults to False.
         vis_attribute_scoring_savefile (Path | None, optional): Path to save the prediction scoring visualization to. Defaults to None.
         predicted_attribute_savefile (Path, optional) Path to save a .csv file with one row for every field tree and the drone-predicted attribute if present in a matched tree. Defaults to None.
+        search_height_proportion (float, optional):
+            Drone trees can only match a field tree if their heights differ by less than
+            this proportion of the field tree's height. Defaults to
+            DEFAULT_SEARCH_HEIGHT_PROPORTION.
+        search_distance_fun_slope (float, optional):
+            Drone trees can only match a field tree within a distance of
+            slope * field height + intercept. Defaults to
+            DEFAULT_SEARCH_DISTANCE_FUN_SLOPE.
+        search_distance_fun_intercept (float, optional):
+            See search_distance_fun_slope. Defaults to
+            DEFAULT_SEARCH_DISTANCE_FUN_INTERCEPT.
 
     Returns:
         dict:
@@ -159,6 +178,9 @@ def score_detected_trees(
         edge_buffer=edge_buffer,
         height_column=height_column,
         return_all_metrics=True,
+        search_height_proportion=search_height_proportion,
+        search_distance_fun_slope=search_distance_fun_slope,
+        search_distance_fun_intercept=search_distance_fun_intercept,
     )
 
     logging.info(f"Detection metrics: {detection_metrics}")
@@ -364,6 +386,24 @@ def parse_args():
         "--predicted-attribute-savefile",
         type=Path,
         help="Path to save a .csv file with one row for every field tree and the drone-predicted attribute if present in a matched tree.",
+    )
+    parser.add_argument(
+        "--search-height-proportion",
+        type=float,
+        default=DEFAULT_SEARCH_HEIGHT_PROPORTION,
+        help=f"Drone trees can only match a field tree if their heights differ by less than this proportion of the field tree's height. Defaults to {DEFAULT_SEARCH_HEIGHT_PROPORTION}.",
+    )
+    parser.add_argument(
+        "--search-distance-fun-slope",
+        type=float,
+        default=DEFAULT_SEARCH_DISTANCE_FUN_SLOPE,
+        help=f"Drone trees can only match a field tree within a distance of slope * field height + intercept. Defaults to {DEFAULT_SEARCH_DISTANCE_FUN_SLOPE}.",
+    )
+    parser.add_argument(
+        "--search-distance-fun-intercept",
+        type=float,
+        default=DEFAULT_SEARCH_DISTANCE_FUN_INTERCEPT,
+        help=f"See --search-distance-fun-slope. Defaults to {DEFAULT_SEARCH_DISTANCE_FUN_INTERCEPT}.",
     )
     return parser.parse_args()
 

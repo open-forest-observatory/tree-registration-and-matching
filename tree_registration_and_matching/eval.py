@@ -8,30 +8,41 @@ import shapely
 from scipy.stats import pearsonr, spearmanr
 from sklearn.metrics import ConfusionMatrixDisplay, classification_report, r2_score
 
+from tree_registration_and_matching.constants import (
+    DEFAULT_SEARCH_DISTANCE_FUN_INTERCEPT,
+    DEFAULT_SEARCH_DISTANCE_FUN_SLOPE,
+    DEFAULT_SEARCH_HEIGHT_PROPORTION,
+)
 from tree_registration_and_matching.utils import cdist
 
 
 def match_trees_singlestratum(
     field_trees: gpd.GeoDataFrame,
     drone_trees: gpd.GeoDataFrame,
-    search_height_proportion: float = 0.2,
-    search_distance_fun_slope: float = 0.1,
-    search_distance_fun_intercept: float = 1,
+    search_height_proportion: float = DEFAULT_SEARCH_HEIGHT_PROPORTION,
+    search_distance_fun_slope: float = DEFAULT_SEARCH_DISTANCE_FUN_SLOPE,
+    search_distance_fun_intercept: float = DEFAULT_SEARCH_DISTANCE_FUN_INTERCEPT,
     height_col: str = "height",
 ) -> Tuple[np.ndarray, np.ndarray]:
-    """_summary_
+    """Match field trees to drone trees one-to-one, greedily pairing the closest valid pairs.
+
+    A pair is valid if the heights and the distance are within the thresholds below. Valid pairs
+    are taken in order of increasing distance, skipping any pair where either tree is already
+    matched.
 
     Args:
-        field_trees (gpd.GeoDataFrame): _description_
-        drone_trees (gpd.GeoDataFrame): _description_
-        search_height_proportion (float, optional): _description_. Defaults to 0.2.
-        search_distance_fun_slope (float, optional): _description_. Defaults to 0.1.
-        search_distance_fun_intercept (float, optional): _description_. Defaults to 1.
-        field_bounds_for_vis (Optional[gpd.GeoDataFrame], optional): _description_. Defaults to None.
-        height_col (str, optional): _description_. Defaults to "height".
-        vis (bool, optional): _description_. Defaults to False.
-        vis_file (Path, optional): _description_. Defaults to None.
-        points_scale_factor (float, optional): _description_. Defaults to 0.4.
+        field_trees (gpd.GeoDataFrame): The field trees, represented as points
+        drone_trees (gpd.GeoDataFrame): The drone trees, represented as points
+        search_height_proportion (float, optional):
+            Drone trees can only match a field tree if their heights differ by less than this
+            proportion of the field tree's height. Defaults to DEFAULT_SEARCH_HEIGHT_PROPORTION.
+        search_distance_fun_slope (float, optional):
+            Drone trees can only match a field tree within a distance of
+            slope * field height + intercept. Defaults to DEFAULT_SEARCH_DISTANCE_FUN_SLOPE.
+        search_distance_fun_intercept (float, optional):
+            See search_distance_fun_slope. Defaults to DEFAULT_SEARCH_DISTANCE_FUN_INTERCEPT.
+        height_col (str, optional):
+            The height column in both field_trees and drone_trees. Defaults to "height".
 
     Returns:
         np.ndarray: indices (index column) of the matched field trees
@@ -124,6 +135,9 @@ def obj_mee_matching(
     edge_buffer: float = 5,
     height_column: str = "height",
     return_all_metrics: bool = False,
+    search_height_proportion: float = DEFAULT_SEARCH_HEIGHT_PROPORTION,
+    search_distance_fun_slope: float = DEFAULT_SEARCH_DISTANCE_FUN_SLOPE,
+    search_distance_fun_intercept: float = DEFAULT_SEARCH_DISTANCE_FUN_INTERCEPT,
 ) -> float:
     """
     Compute the F1 score for how many trees matched.
@@ -138,6 +152,14 @@ def obj_mee_matching(
         edge_buffer (float, optional): Only score trees this distance from the boundary of the survey region. Defaults to 5.
         height_column (str, optional): What column represents the tree heights. Defaults to "height".
         return_all_metrics (bool, optional): Return a dictionary of metrics as the second return.
+        search_height_proportion (float, optional):
+            Drone trees can only match a field tree if their heights differ by less than this
+            proportion of the field tree's height. Defaults to DEFAULT_SEARCH_HEIGHT_PROPORTION.
+        search_distance_fun_slope (float, optional):
+            Drone trees can only match a field tree within a distance of
+            slope * field height + intercept. Defaults to DEFAULT_SEARCH_DISTANCE_FUN_SLOPE.
+        search_distance_fun_intercept (float, optional):
+            See search_distance_fun_slope. Defaults to DEFAULT_SEARCH_DISTANCE_FUN_INTERCEPT.
         vis (bool, optional): Should the matching be shown. Defaults to False.
         vis_file (Path, optional): Save the match visualizations to this file. Defaults to None.
         matches_file (Path, optional): Save a geofile of lines representing matches between field and drone trees. Defaults to None.
@@ -157,6 +179,9 @@ def obj_mee_matching(
         field_trees=shifted_field_trees_cropped,
         drone_trees=drone_trees_cropped,
         height_col=height_column,
+        search_height_proportion=search_height_proportion,
+        search_distance_fun_slope=search_distance_fun_slope,
+        search_distance_fun_intercept=search_distance_fun_intercept,
     )
 
     # From the tree inds, we get the number of matches. Now all that's left to do is compute which

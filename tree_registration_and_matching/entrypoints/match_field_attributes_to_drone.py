@@ -5,6 +5,11 @@ from pathlib import Path
 import geopandas as gpd
 
 from tree_registration_and_matching.add_attributes import match_field_and_drone_trees
+from tree_registration_and_matching.constants import (
+    DEFAULT_SEARCH_DISTANCE_FUN_INTERCEPT,
+    DEFAULT_SEARCH_DISTANCE_FUN_SLOPE,
+    DEFAULT_SEARCH_HEIGHT_PROPORTION,
+)
 from tree_registration_and_matching.eval import compute_fraction_matched
 from tree_registration_and_matching.utils import ensure_height_is_present, is_overstory
 
@@ -27,6 +32,10 @@ def match_field_attributes_to_drone(
     max_decay_class: int = DEFAULT_MAX_DECAY_CLASS,
     min_fraction_matched_trees: float | None = DEFAULT_MIN_FRACTION_MATCHED_TREES,
     fraction_min_height: float = DEFAULT_FRACTION_MIN_HEIGHT,
+    search_height_proportion: float = DEFAULT_SEARCH_HEIGHT_PROPORTION,
+    search_distance_fun_slope: float = DEFAULT_SEARCH_DISTANCE_FUN_SLOPE,
+    search_distance_fun_intercept: float = DEFAULT_SEARCH_DISTANCE_FUN_INTERCEPT,
+    height_column: str = "height",
 ):
     """Apply pre- and post-matching business logic which is specific to attributes in
     the OFO catalog
@@ -64,6 +73,19 @@ def match_field_attributes_to_drone(
             Evaluate trees over this height to determine if min_fraction_matched_trees
             field trees matched. If drone_bounds_file is provided, first subset to this
             region. Defaults to 15.0.
+        search_height_proportion (float, optional):
+            Drone trees can only match a field tree if their heights differ by less than
+            this proportion of the field tree's height. Defaults to
+            DEFAULT_SEARCH_HEIGHT_PROPORTION.
+        search_distance_fun_slope (float, optional):
+            Drone trees can only match a field tree within a distance of
+            slope * field height + intercept. Defaults to
+            DEFAULT_SEARCH_DISTANCE_FUN_SLOPE.
+        search_distance_fun_intercept (float, optional):
+            See search_distance_fun_slope. Defaults to
+            DEFAULT_SEARCH_DISTANCE_FUN_INTERCEPT.
+        height_column (str, optional):
+            The height column in both the field and drone trees. Defaults to "height".
 
     Raises:
         ValueError: If no trees meet the criteria for matching
@@ -86,9 +108,9 @@ def match_field_attributes_to_drone(
     field_trees = field_trees[~decay_mask].copy()
     # Impute height for as many trees as possible, using other attributes. Any trees for which it is
     # impossible to compute height are dropped.
-    field_trees = ensure_height_is_present(field_trees)
+    field_trees = ensure_height_is_present(field_trees, height_col=height_column)
     # Remove understory trees
-    overstory_mask = is_overstory(field_trees)
+    overstory_mask = is_overstory(field_trees, heights_column=height_column)
     logging.info(f"Removing {(~overstory_mask).sum()} trees due to being understory")
     field_trees = field_trees[overstory_mask]
 
@@ -108,6 +130,10 @@ def match_field_attributes_to_drone(
         drone_crowns=drone_crowns,
         field_perim=field_bounds,
         keep_only_matched_crowns=True,
+        search_height_proportion=search_height_proportion,
+        search_distance_fun_slope=search_distance_fun_slope,
+        search_distance_fun_intercept=search_distance_fun_intercept,
+        height_column=height_column,
     )
     logging.info(f"Matched {len(drone_crowns_with_additional_attributes)} trees")
 
@@ -118,7 +144,8 @@ def match_field_attributes_to_drone(
     ]
     # Drop any crowns that were less than min_field_height tall
     drone_crowns_with_additional_attributes = drone_crowns_with_additional_attributes[
-        drone_crowns_with_additional_attributes.height_field > min_field_height
+        drone_crowns_with_additional_attributes[f"{height_column}_field"]
+        > min_field_height
     ]
     final_n_matched = len(drone_crowns_with_additional_attributes)
     logging.info(f"After filtering all matched trees, {final_n_matched} trees remain")
@@ -137,6 +164,8 @@ def match_field_attributes_to_drone(
             field_trees=field_trees[field_trees.live_dead != "D"],
             matched_trees=drone_crowns_with_additional_attributes,
             min_height=fraction_min_height,
+            field_height_column=height_column,
+            matched_height_column=f"{height_column}_field",
             bounds=drone_bounds,
         )
         logging.info(
@@ -216,6 +245,29 @@ def parse_args():
         type=float,
         default=DEFAULT_FRACTION_MIN_HEIGHT,
         help=f"Evaluate trees over this height when computing the fraction matched. Defaults to {DEFAULT_FRACTION_MIN_HEIGHT}.",
+    )
+    parser.add_argument(
+        "--search-height-proportion",
+        type=float,
+        default=DEFAULT_SEARCH_HEIGHT_PROPORTION,
+        help=f"Drone trees can only match a field tree if their heights differ by less than this proportion of the field tree's height. Defaults to {DEFAULT_SEARCH_HEIGHT_PROPORTION}.",
+    )
+    parser.add_argument(
+        "--search-distance-fun-slope",
+        type=float,
+        default=DEFAULT_SEARCH_DISTANCE_FUN_SLOPE,
+        help=f"Drone trees can only match a field tree within a distance of slope * field height + intercept. Defaults to {DEFAULT_SEARCH_DISTANCE_FUN_SLOPE}.",
+    )
+    parser.add_argument(
+        "--search-distance-fun-intercept",
+        type=float,
+        default=DEFAULT_SEARCH_DISTANCE_FUN_INTERCEPT,
+        help=f"See --search-distance-fun-slope. Defaults to {DEFAULT_SEARCH_DISTANCE_FUN_INTERCEPT}.",
+    )
+    parser.add_argument(
+        "--height-column",
+        default="height",
+        help="The height column in both the field and drone trees. Defaults to 'height'.",
     )
     return parser.parse_args()
 
