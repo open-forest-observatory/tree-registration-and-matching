@@ -22,6 +22,7 @@ def score_classified_trees(
     reference_class_remap_file: Optional[Path] = None,
     prediction_class_remap_file: Optional[Path] = None,
     filter_dead_trees: bool = False,
+    filter_unpredicted_trees: bool = False,
     live_dead_attribute: Optional[str] = None,
 ) -> dict:
     """Score per-tree class predictions against a reference attribute on the same trees.
@@ -55,6 +56,10 @@ def score_classified_trees(
             key are dropped. If None, no remapping is done. Defaults to None.
         filter_dead_trees (bool, optional):
             Drop trees whose live/dead attribute is anything other than "Live". Defaults to False.
+        filter_unpredicted_trees (bool, optional):
+            Drop trees for which the prediction is null (missing). Otherwise, they will always
+            detract from recall for the corresponding class, but have no impact on precision.
+            Defaults to False.
         live_dead_attribute (str, optional):
             Column holding the live/dead prediction. Required if filter_dead_trees is set.
             Defaults to None.
@@ -96,13 +101,18 @@ def score_classified_trees(
         tree_counts["n_dropped_unmapped_reference"] = sum(unmapped_values.values())
         tree_counts["unmapped_reference_values"] = unmapped_values
 
-    # Drop trees which have no prediction
-    missing_prediction = trees[prediction_attribute].isna()
-    tree_counts["n_dropped_no_prediction"] = int(missing_prediction.sum())
-    tree_counts["no_prediction_unique_IDs"] = (
-        trees.loc[missing_prediction, "unique_ID"].astype(str).tolist()
-    )
-    trees = trees[~missing_prediction].copy()
+    # Drop trees which have no prediction if requested
+    if filter_unpredicted_trees:
+        missing_prediction = trees[prediction_attribute].isna()
+        tree_counts["n_dropped_no_prediction"] = int(missing_prediction.sum())
+        tree_counts["no_prediction_unique_IDs"] = (
+            trees.loc[missing_prediction, "unique_ID"].astype(str).tolist()
+        )
+        trees = trees[~missing_prediction].copy()
+    else:
+        tree_counts["n_dropped_no_prediction"] = 0
+        tree_counts["no_prediction_unique_IDs"] = []
+
     trees[prediction_attribute] = trees[prediction_attribute].astype(str)
 
     # Remap the predicted values to the class names, dropping any that are not in the remapping.

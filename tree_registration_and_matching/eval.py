@@ -249,6 +249,40 @@ def compare_field_drone_attributes(
     vis: bool = False,
     vis_savefile: Path = None,
 ) -> dict:
+    """
+    Compare and score attributes between field and drone trees. The two dataframes are
+    provided separately, with indices showing which ones match. The attributes to score
+    from each one are also specified. The scoring style can be either categorical, which
+    produces sklearn.metrics.classification_report metrics, or not (continuous), which
+    produces R^2, Pearson correlation, and Spearman correlation.
+
+    Args:
+        field_trees (gpd.GeoDataFrame):
+            A geodataframe of field trees (ground truth) to score against.
+        drone_trees (gpd.GeoDataFrame):
+            A geodataframe of drone trees (predictions) to score.
+        matched_field_trees_indices (np.ndarray):
+            The row indices (fed to .loc) within the field trees to match.
+        matched_drone_trees_indices (np.ndarray):
+            The row indices (fed to .loc) within the drone trees to match. Must be the
+            same length as matched_field_trees_indices.
+        field_trees_attribute (str): Which field tree attribute to evaluate.
+        drone_trees_attribute (str): Which drone tree attribute to evaluate.
+        categorical (bool):
+            Should the values be treated as categorical or continuous. In the case of
+            continous data, the classes to be evaluated will be any in either the
+            field or drone data, minus "None", None, and np.nan.
+        vis (bool, optional):
+            Should a visualization of the comparison be shown to the screen. Defaults
+            to False.
+        vis_savefile (Path, optional):
+            Save a visualization of the comparison to this path. Defaults to None.
+
+    Returns:
+        dict:
+            A dictionary of metrics where the format is controlled by the 'categorical'
+            parameter.
+    """
     field_values_to_compare = field_trees.loc[
         matched_field_trees_indices, field_trees_attribute
     ]
@@ -263,8 +297,18 @@ def compare_field_drone_attributes(
         ConfusionMatrixDisplay.from_predictions(
             field_values_to_compare, drone_values_to_compare
         )
+
+        # Compute the labels to evaluate as all values which show up in either predictions or ground
+        # truth, minus "None", None, or nan
+        labels = set(field_values_to_compare) | set(drone_values_to_compare)
+        labels = labels - set(["None", None, np.nan])
+        labels = list(labels)
+
         metrics = classification_report(
-            field_values_to_compare, drone_values_to_compare, output_dict=True
+            field_values_to_compare,
+            drone_values_to_compare,
+            labels=labels,
+            output_dict=True,
         )
     else:
         metrics = {

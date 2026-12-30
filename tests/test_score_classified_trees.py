@@ -1,12 +1,72 @@
 import json
 
 import geopandas as gpd
+import numpy as np
 import pytest
 from shapely.geometry import Point
 
 from tree_registration_and_matching.entrypoints.score_classified_trees import (
     score_classified_trees,
 )
+
+
+def test_missing_predicted_value(tmp_path):
+    """A tree without a reference value must raise rather than being scored as the class 'nan'."""
+    trees = gpd.GeoDataFrame(
+        {
+            "unique_ID": ["1", "2", "3", "4"],
+            "species": ["PIPO", "PIPO", "ABCO", "ABCO"],
+            "predicted_species": ["PIPO", np.nan, "ABCO", None],
+        },
+        geometry=[Point(0, 0), Point(1, 1), Point(2, 2), Point(3, 3)],
+        crs=26910,
+    )
+    tree_predictions_file = tmp_path / "trees.gpkg"
+    trees.to_file(tree_predictions_file)
+
+    # Test with the null predictions counted as false
+    report = score_classified_trees(
+        dataset_id="test",
+        tree_predictions_file=tree_predictions_file,
+        metrics_file=tmp_path / "metrics.json",
+        reference_attribute="species",
+        prediction_attribute="predicted_species",
+    )
+
+    # The null predictions should count as a failure
+    assert report["classification_report"]["PIPO"]["recall"] == 0.5
+    assert report["classification_report"]["ABCO"]["recall"] == 0.5
+
+    assert list(sorted(report["classification_report"].keys())) == [
+        "ABCO",
+        "PIPO",
+        "macro avg",
+        "micro avg",
+        "weighted avg",
+    ]
+
+    # Test with the null predictions dropped, using filter_unpredicted_trees=True
+    report = score_classified_trees(
+        dataset_id="test",
+        tree_predictions_file=tree_predictions_file,
+        metrics_file=tmp_path / "metrics.json",
+        reference_attribute="species",
+        prediction_attribute="predicted_species",
+        filter_unpredicted_trees=True,
+    )
+    # The null predictions should be dropped, meaning each class will have perfect recall
+    assert report["classification_report"]["PIPO"]["recall"] == 1.0
+    assert report["classification_report"]["ABCO"]["recall"] == 1.0
+
+    # Note that since all labels are evaluated, there is no "macro avg" key, it is instead replaced
+    # with "accuracy"
+    assert list(sorted(report["classification_report"].keys())) == [
+        "ABCO",
+        "PIPO",
+        "accuracy",
+        "macro avg",
+        "weighted avg",
+    ]
 
 
 def test_missing_reference_value_raises(tmp_path):
