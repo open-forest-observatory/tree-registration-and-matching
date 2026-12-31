@@ -7,10 +7,7 @@ import geopandas as gpd
 import pandas as pd
 
 from tree_registration_and_matching.eval import compare_field_drone_attributes
-from tree_registration_and_matching.utils import (
-    drop_dead_trees,
-    remap_classes_from_file,
-)
+from tree_registration_and_matching.utils import remap_classes_from_file
 
 
 def score_classified_trees(
@@ -25,6 +22,7 @@ def score_classified_trees(
     filter_dead_trees: bool = False,
     filter_unpredicted_trees: bool = False,
     live_dead_attribute: Optional[str] = None,
+    dead_value: str = "Dead",
 ) -> dict:
     """Score per-tree class predictions against a reference attribute on the same trees.
 
@@ -65,6 +63,8 @@ def score_classified_trees(
         live_dead_attribute (str, optional):
             Column holding the live/dead prediction. Required if filter_dead_trees is set.
             Defaults to None.
+        dead_value (str, optional):
+            Value representing dead trees. Used when filtered_dead_trees=True. Defualts to "Dead".
 
     Raises:
         ValueError: If any tree is missing a reference value.
@@ -88,9 +88,9 @@ def score_classified_trees(
         )
     trees[reference_attribute] = trees[reference_attribute].astype(str)
 
-    # Drop trees predicted as dead. Anything other than the literal "Live" is dropped.
     if filter_dead_trees:
-        live_trees = drop_dead_trees(trees, live_dead_attribute)
+        status = trees[live_dead_attribute]
+        live_trees = trees[status != dead_value]
         tree_counts["n_dropped_dead"] = len(trees) - len(live_trees)
         trees = live_trees
 
@@ -111,9 +111,6 @@ def score_classified_trees(
             trees.loc[missing_prediction, "unique_ID"].astype(str).tolist()
         )
         trees = trees[~missing_prediction].copy()
-    else:
-        tree_counts["n_dropped_no_prediction"] = 0
-        tree_counts["no_prediction_unique_IDs"] = []
 
     # Set aside any trees without a prediction, so the remapping below can't drop them. They are
     # labeled "None", which is not scored as a class but does count against recall.
@@ -250,6 +247,10 @@ def parse_args():
     parser.add_argument(
         "--live-dead-attribute",
         help="Column holding the live/dead prediction.",
+    )
+    parser.add_argument(
+        "--dead-value",
+        help="Value representing dead trees. Used when --filtere-dead-trees. Defualts to 'Dead'",
     )
 
     return parser.parse_args()

@@ -26,6 +26,50 @@ def write_trees_with_missing_predictions(tmp_path):
     return tree_predictions_file
 
 
+def test_dead_tree_filtering(tmp_path):
+    trees = gpd.GeoDataFrame(
+        {
+            "unique_ID": ["1", "2", "3", "4"],
+            "species": ["PIPO", "PIPO", "ABCO", "ABCO"],
+            "predicted_species": ["PIPO", "ABCO", "PIPO", "ABCO"],
+            "live_dead": ["Live", "Dead", None, np.nan],
+        },
+        geometry=[Point(0, 0), Point(1, 1), Point(2, 2), Point(3, 3)],
+        crs=26910,
+    )
+    tree_predictions_file = tmp_path / "trees.gpkg"
+    trees.to_file(tree_predictions_file)
+
+    # Test with dropping dead trees
+    report = score_classified_trees(
+        dataset_id="test",
+        tree_predictions_file=tmp_path / "trees.gpkg",
+        metrics_file=tmp_path / "metrics.json",
+        reference_attribute="species",
+        prediction_attribute="predicted_species",
+        filter_dead_trees=True,
+        live_dead_attribute="live_dead",
+    )
+
+    assert report["tree_counts"]["n_dropped_dead"] == 1
+    assert report["classification_report"]["ABCO"]["recall"] == 0.5
+    assert report["classification_report"]["PIPO"]["recall"] == 1.0
+
+    # Test without dropping dead trees
+    report = score_classified_trees(
+        dataset_id="test",
+        tree_predictions_file=tmp_path / "trees.gpkg",
+        metrics_file=tmp_path / "metrics.json",
+        reference_attribute="species",
+        prediction_attribute="predicted_species",
+        filter_dead_trees=False,
+    )
+
+    assert "n_dropped_dead" not in report["tree_counts"]
+    assert report["classification_report"]["ABCO"]["recall"] == 0.5
+    assert report["classification_report"]["PIPO"]["recall"] == 0.5
+
+
 def test_missing_predictions_count_as_failures(tmp_path):
     """Trees without a prediction are kept and scored as incorrect."""
     report = score_classified_trees(

@@ -331,19 +331,3 @@ def remap_classes_from_file(
     unmapped = ~trees.index.isin(mapped_trees.index)
     unmapped_values = trees.loc[unmapped, class_column].value_counts().to_dict()
     return mapped_trees, unmapped_values
-
-
-def drop_dead_trees(
-    trees: gpd.GeoDataFrame, live_dead_column: str, live_value: str = "Live"
-) -> gpd.GeoDataFrame:
-    """Drop trees that are not live. Any value other than live_value is treated as dead.
-
-    Args:
-        trees (gpd.GeoDataFrame): The trees to filter
-        live_dead_column (str): The column containing the live/dead status
-        live_value (str, optional): The value indicating a live tree. Defaults to "Live".
-
-    Returns:
-        gpd.GeoDataFrame: Only the live trees
-    """
-    return trees[trees[live_dead_column] == live_value]
