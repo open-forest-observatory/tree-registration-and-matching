@@ -6,7 +6,6 @@ from shapely.geometry import Point
 from tree_registration_and_matching.example_data import simulate_tree_maps
 from tree_registration_and_matching.utils import (
     compute_relative_translation,
-    drop_dead_trees,
     ensure_height_is_present,
     remap_classes,
     translate_by_shift,
@@ -30,15 +29,6 @@ def test_remap_classes():
     assert remapped.index.tolist() == [0, 1, 3]
     # The input is not modified
     assert trees["species"].tolist() == ["PIPO", "ABCO", "QUKE", "PIPO"]
-
-
-def test_drop_dead_trees():
-    """Anything other than the live value is dropped, including missing values."""
-    trees = make_trees(status=["Live", "Dead", None, "live", "Live"])
-
-    live = drop_dead_trees(trees, "status")
-
-    assert live.index.tolist() == [0, 4]
 
 
 def test_ensure_height_is_present():

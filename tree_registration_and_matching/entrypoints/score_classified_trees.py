@@ -4,12 +4,10 @@ from pathlib import Path
 from typing import Optional
 
 import geopandas as gpd
+import pandas as pd
 
 from tree_registration_and_matching.eval import compare_field_drone_attributes
-from tree_registration_and_matching.utils import (
-    drop_dead_trees,
-    remap_classes_from_file,
-)
+from tree_registration_and_matching.utils import remap_classes_from_file
 
 
 def score_classified_trees(
@@ -22,16 +20,18 @@ def score_classified_trees(
     reference_class_remap_file: Optional[Path] = None,
     prediction_class_remap_file: Optional[Path] = None,
     filter_dead_trees: bool = False,
+    filter_unpredicted_trees: bool = False,
     live_dead_attribute: Optional[str] = None,
+    dead_value: str = "Dead",
 ) -> dict:
     """Score per-tree class predictions against a reference attribute on the same trees.
 
     Each row of the tree predictions file is a matched tree carrying both the reference value
-    (e.g. field-observed species) and the predicted value. Trees are filtered, in order, by the
-    optional live/dead filter, the optional reference class remapping, whether they received a
-    prediction, and the optional prediction class remapping. A classification report is computed
-    on the remaining trees and written, along with counts of how many trees each filtering step
-    removed, to the metrics file.
+    (e.g. field-observed species) and the predicted value. Trees are modified, in order, by a
+    series of optional operations: live/dead filter, reference class remapping, whether they received
+    a prediction, and prediction class remapping. A classification report is computed on the
+    remaining trees and written, along with counts of how many trees each filtering step removed,
+    to the metrics file.
 
     Args:
         dataset_id (str):
@@ -44,7 +44,8 @@ def score_classified_trees(
         reference_attribute (str):
             Column holding the reference (ground truth) class.
         prediction_attribute (str):
-            Column holding the predicted class. Trees with no value are dropped.
+            Column holding the predicted class. Trees with no value are dropped if
+            filtered_unpredicted_trees is True.
         confusion_matrix_file (Path, optional):
             Path to save the confusion matrix figure to. If None, it is not saved. Defaults to None.
         reference_class_remap_file (Path, optional):
@@ -55,9 +56,15 @@ def score_classified_trees(
             key are dropped. If None, no remapping is done. Defaults to None.
         filter_dead_trees (bool, optional):
             Drop trees whose live/dead attribute is anything other than "Live". Defaults to False.
+        filter_unpredicted_trees (bool, optional):
+            Drop trees for which the prediction is null (missing). Otherwise, they will always
+            detract from recall for the corresponding class, but have no impact on precision.
+            Defaults to False.
         live_dead_attribute (str, optional):
             Column holding the live/dead prediction. Required if filter_dead_trees is set.
             Defaults to None.
+        dead_value (str, optional):
+            Value representing dead trees. Used when filtered_dead_trees=True. Defualts to "Dead".
 
     Raises:
         ValueError: If any tree is missing a reference value.
@@ -81,9 +88,9 @@ def score_classified_trees(
         )
     trees[reference_attribute] = trees[reference_attribute].astype(str)
 
-    # Drop trees predicted as dead. Anything other than the literal "Live" is dropped.
     if filter_dead_trees:
-        live_trees = drop_dead_trees(trees, live_dead_attribute)
+        status = trees[live_dead_attribute]
+        live_trees = trees[status != dead_value]
         tree_counts["n_dropped_dead"] = len(trees) - len(live_trees)
         trees = live_trees
 
@@ -96,13 +103,21 @@ def score_classified_trees(
         tree_counts["n_dropped_unmapped_reference"] = sum(unmapped_values.values())
         tree_counts["unmapped_reference_values"] = unmapped_values
 
-    # Drop trees which have no prediction
-    missing_prediction = trees[prediction_attribute].isna()
-    tree_counts["n_dropped_no_prediction"] = int(missing_prediction.sum())
-    tree_counts["no_prediction_unique_IDs"] = (
-        trees.loc[missing_prediction, "unique_ID"].astype(str).tolist()
-    )
-    trees = trees[~missing_prediction].copy()
+    # Drop trees which have no prediction if requested
+    if filter_unpredicted_trees:
+        missing_prediction = trees[prediction_attribute].isna()
+        tree_counts["n_dropped_no_prediction"] = int(missing_prediction.sum())
+        tree_counts["no_prediction_unique_IDs"] = (
+            trees.loc[missing_prediction, "unique_ID"].astype(str).tolist()
+        )
+        trees = trees[~missing_prediction].copy()
+
+    # Set aside any trees without a prediction, so the remapping below can't drop them. They are
+    # labeled "None", which is not scored as a class but does count against recall.
+    unpredicted = trees[prediction_attribute].isna()
+    unpredicted_trees = trees[unpredicted].copy()
+    unpredicted_trees[prediction_attribute] = "None"
+    trees = trees[~unpredicted].copy()
     trees[prediction_attribute] = trees[prediction_attribute].astype(str)
 
     # Remap the predicted values to the class names, dropping any that are not in the remapping.
@@ -112,6 +127,10 @@ def score_classified_trees(
         )
         tree_counts["n_dropped_unmapped_prediction"] = sum(unmapped_values.values())
         tree_counts["unmapped_prediction_values"] = unmapped_values
+
+    # Add the trees without a prediction back in
+    trees = pd.concat([trees, unpredicted_trees])
+    trees[prediction_attribute] = trees[prediction_attribute].astype(str)
 
     tree_counts["n_evaluated_trees"] = len(trees)
     print(f"[{dataset_id}] Tree counts: {json.dumps(tree_counts, indent=2)}")
@@ -228,6 +247,10 @@ def parse_args():
     parser.add_argument(
         "--live-dead-attribute",
         help="Column holding the live/dead prediction.",
+    )
+    parser.add_argument(
+        "--dead-value",
+        help="Value representing dead trees. Used when --filtere-dead-trees. Defualts to 'Dead'",
     )
 
     return parser.parse_args()

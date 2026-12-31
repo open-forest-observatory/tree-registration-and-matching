@@ -1,12 +1,148 @@
 import json
 
 import geopandas as gpd
+import numpy as np
 import pytest
 from shapely.geometry import Point
 
 from tree_registration_and_matching.entrypoints.score_classified_trees import (
     score_classified_trees,
 )
+
+
+def write_trees_with_missing_predictions(tmp_path):
+    """Write two PIPO and two ABCO trees, one of each with no prediction, to a gpkg."""
+    trees = gpd.GeoDataFrame(
+        {
+            "unique_ID": ["1", "2", "3", "4"],
+            "species": ["PIPO", "PIPO", "ABCO", "ABCO"],
+            "predicted_species": ["PIPO", np.nan, "ABCO", None],
+        },
+        geometry=[Point(0, 0), Point(1, 1), Point(2, 2), Point(3, 3)],
+        crs=26910,
+    )
+    tree_predictions_file = tmp_path / "trees.gpkg"
+    trees.to_file(tree_predictions_file)
+    return tree_predictions_file
+
+
+def test_dead_tree_filtering(tmp_path):
+    trees = gpd.GeoDataFrame(
+        {
+            "unique_ID": ["1", "2", "3", "4"],
+            "species": ["PIPO", "PIPO", "ABCO", "ABCO"],
+            "predicted_species": ["PIPO", "ABCO", "PIPO", "ABCO"],
+            "live_dead": ["Live", "Dead", None, np.nan],
+        },
+        geometry=[Point(0, 0), Point(1, 1), Point(2, 2), Point(3, 3)],
+        crs=26910,
+    )
+    tree_predictions_file = tmp_path / "trees.gpkg"
+    trees.to_file(tree_predictions_file)
+
+    # Test with dropping dead trees
+    report = score_classified_trees(
+        dataset_id="test",
+        tree_predictions_file=tmp_path / "trees.gpkg",
+        metrics_file=tmp_path / "metrics.json",
+        reference_attribute="species",
+        prediction_attribute="predicted_species",
+        filter_dead_trees=True,
+        live_dead_attribute="live_dead",
+    )
+
+    assert report["tree_counts"]["n_dropped_dead"] == 1
+    assert report["classification_report"]["ABCO"]["recall"] == 0.5
+    assert report["classification_report"]["PIPO"]["recall"] == 1.0
+
+    # Test without dropping dead trees
+    report = score_classified_trees(
+        dataset_id="test",
+        tree_predictions_file=tmp_path / "trees.gpkg",
+        metrics_file=tmp_path / "metrics.json",
+        reference_attribute="species",
+        prediction_attribute="predicted_species",
+        filter_dead_trees=False,
+    )
+
+    assert "n_dropped_dead" not in report["tree_counts"]
+    assert report["classification_report"]["ABCO"]["recall"] == 0.5
+    assert report["classification_report"]["PIPO"]["recall"] == 0.5
+
+
+def test_missing_predictions_count_as_failures(tmp_path):
+    """Trees without a prediction are kept and scored as incorrect."""
+    report = score_classified_trees(
+        dataset_id="test",
+        tree_predictions_file=write_trees_with_missing_predictions(tmp_path),
+        metrics_file=tmp_path / "metrics.json",
+        reference_attribute="species",
+        prediction_attribute="predicted_species",
+    )
+
+    # The null predictions should count as a failure
+    assert report["classification_report"]["PIPO"]["recall"] == 0.5
+    assert report["classification_report"]["ABCO"]["recall"] == 0.5
+
+    assert list(sorted(report["classification_report"].keys())) == [
+        "ABCO",
+        "PIPO",
+        "macro avg",
+        "micro avg",
+        "weighted avg",
+    ]
+
+
+def test_missing_predictions_with_noop_remap(tmp_path):
+    """A no-op prediction remap does not change how missing predictions are scored."""
+    remap_file = tmp_path / "remap.json"
+    remap_file.write_text(json.dumps({"ABCO": "ABCO", "PIPO": "PIPO"}))
+
+    report = score_classified_trees(
+        dataset_id="test",
+        tree_predictions_file=write_trees_with_missing_predictions(tmp_path),
+        metrics_file=tmp_path / "metrics.json",
+        reference_attribute="species",
+        prediction_attribute="predicted_species",
+        prediction_class_remap_file=remap_file,
+    )
+
+    # The null predictions should count as a failure
+    assert report["classification_report"]["PIPO"]["recall"] == 0.5
+    assert report["classification_report"]["ABCO"]["recall"] == 0.5
+
+    assert list(sorted(report["classification_report"].keys())) == [
+        "ABCO",
+        "PIPO",
+        "macro avg",
+        "micro avg",
+        "weighted avg",
+    ]
+
+
+def test_missing_predictions_filtered(tmp_path):
+    """With filter_unpredicted_trees=True, trees without a prediction are dropped."""
+    report = score_classified_trees(
+        dataset_id="test",
+        tree_predictions_file=write_trees_with_missing_predictions(tmp_path),
+        metrics_file=tmp_path / "metrics.json",
+        reference_attribute="species",
+        prediction_attribute="predicted_species",
+        filter_unpredicted_trees=True,
+    )
+    # The null predictions should be dropped, meaning each class will have perfect recall
+    assert report["classification_report"]["PIPO"]["recall"] == 1.0
+    assert report["classification_report"]["ABCO"]["recall"] == 1.0
+
+    # Note that since all labels are evaluated, there is no "micro avg" key, it is
+    # instead replaced with "accuracy"
+    assert list(sorted(report["classification_report"].keys())) == [
+        "ABCO",
+        "PIPO",
+        "accuracy",
+        "macro avg",
+        "weighted avg",
+    ]
 
 
 def test_missing_reference_value_raises(tmp_path):
